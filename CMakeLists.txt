@@ -51,6 +51,7 @@ option(KYNEMA_SGF_ENABLE_ASCENT "Enable Ascent visualization library" OFF)
 option(KYNEMA_SGF_ENABLE_UMPIRE "Enable Umpire GPU memory pools" OFF)
 option(KYNEMA_SGF_ENABLE_W2A "Enable Waves2AMR library" OFF)
 option(KYNEMA_SGF_ENABLE_FFT "Enable FFT solver for MAC projection" OFF)
+option(KYNEMA_SGF_ENABLE_EB "Enable AMReX embedded boundaries for EBDrag" OFF)
 
 #Options for C++
 set(CMAKE_CXX_STANDARD 20)
@@ -228,6 +229,10 @@ endif()
 
 if(KYNEMA_SGF_ENABLE_FFT)
   target_compile_definitions(${kynema_sgf_lib_name} PUBLIC KYNEMA_SGF_USE_FFT)
+endif()
+
+if(KYNEMA_SGF_ENABLE_EB)
+  target_compile_definitions(${kynema_sgf_lib_name} PUBLIC KYNEMA_SGF_USE_EB)
 endif()
 
 if(KYNEMA_SGF_TEST_WITH_PYTHON)

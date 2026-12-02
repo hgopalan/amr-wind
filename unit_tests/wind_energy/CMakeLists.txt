@@ -17,6 +17,12 @@ target_sources(${kynema_sgf_unit_test_exe_name} PRIVATE
   test_surface_stability.cpp
   )
 
+if (KYNEMA_SGF_ENABLE_EB)
+  target_sources(${kynema_sgf_unit_test_exe_name} PRIVATE
+    test_eb_drag.cpp
+    )
+endif()
+
 if (KYNEMA_SGF_ENABLE_NETCDF)
   target_sources(${kynema_sgf_unit_test_exe_name} PRIVATE
     test_abl_init_ncf.cpp

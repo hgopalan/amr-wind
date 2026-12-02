@@ -19,3 +19,7 @@ target_sources(${kynema_sgf_lib_name} PRIVATE
   VelocityFreeAtmosphereForcing.cpp
   MetMastForcing.cpp
   )
+
+if(KYNEMA_SGF_ENABLE_EB)
+  target_sources(${kynema_sgf_lib_name} PRIVATE EBDragForcing.cpp)
+endif()

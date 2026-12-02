@@ -29,3 +29,7 @@ add_subdirectory(udfs)
 if(KYNEMA_SGF_ENABLE_MASA)
   add_subdirectory(mms)
 endif()
+
+if(KYNEMA_SGF_ENABLE_EB)
+  target_sources(${kynema_sgf_lib_name} PRIVATE EBDrag.cpp)
+endif()
