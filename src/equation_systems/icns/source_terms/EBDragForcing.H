@@ -7,6 +7,7 @@
 #include "AMReX_REAL.H"
 
 #include <cmath>
+#include <cstdint>
 
 using namespace amrex::literals;
 
@@ -83,13 +84,16 @@ AMREX_GPU_HOST_DEVICE AMREX_FORCE_INLINE amrex::Real wall_coefficient(
  *
  *  with u_t the velocity tangential to the face, h the distance of
  *  ebdrag_wall::wall_distance, z0 = `EBDragForcing.wall_roughness_length` and
- *  kappa = `ABL.kappa`. The stresses of the faces of a cell add.
+ *  kappa = `ABL.kappa`. The stresses of the faces of a cell add. With the wall
+ *  model the drag acts only in the mostly-solid cells (b > 1/2): in the
+ *  mostly-fluid cells the log-law stress stands for the body.
  *
  *  The source is explicit: u decays by the factor 1 - lambda dt per step, with
  *  lambda = C_d / dz inside a body. The run aborts when (C_d / dz) dt >= 2,
  *  where that factor is <= -1 and u grows without bound. With the wall model
- *  it also aborts when, in any cell, (C_d / dz) b plus the largest wall rate
- *  sum_faces (kappa / ln(h / z0))^2 |u_t| / delta_d, times dt, is >= 2.
+ *  it also aborts when, in any cell, the drag rate (C_d / dz) b (b > 1/2) plus
+ *  the linearized wall rate 2 sum_faces (kappa / ln(h / z0))^2 |u_t| / delta_d,
+ *  times dt, is >= 2.
  */
 class EBDragForcing : public MomentumSource::Register<EBDragForcing>
 {
@@ -103,11 +107,12 @@ public:
     void operator()(
         int lev, FieldState fstate, amrex::MultiFab& src_term) const override;
 
-    //! Largest explicit rate (C_d / dz) b + wall rate over the cells of a
-    //! level (1/s), for the stability check of the wall model
-    amrex::Real max_rate(int lev, FieldState fstate) const;
+    //! Largest explicit rate over the cells of a level (1/s), for the
+    //! stability check of the wall model: (C_d / dz) b where b > 1/2, plus
+    //! twice the largest wall rate of the cell
+    [[nodiscard]] amrex::Real max_rate(int lev, FieldState fstate) const;
 
-    enum class WallModel { none, log_law };
+    enum class WallModel : std::uint8_t { none, log_law };
 
 private:
     const SimTime& m_time;
@@ -117,8 +122,8 @@ private:
     amrex::Real m_drag_coefficient{10.0_rt};
 
     WallModel m_wall_model{WallModel::none};
-    //! Roughness length z0 of the body surfaces (m)
-    amrex::Real m_wall_z0{0.1_rt};
+    //! Roughness length z0 of the body surfaces (m), required with log_law
+    amrex::Real m_wall_z0{0.0_rt};
     //! von Karman constant, ABL.kappa
     amrex::Real m_kappa{0.41_rt};
 };

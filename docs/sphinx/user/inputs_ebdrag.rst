@@ -136,37 +136,71 @@ cell. The friction velocity and the sink on each velocity component
 
 with :math:`\mathbf{u}_t` the cell velocity tangential to the face,
 :math:`z_0` = :input_param:`EBDragForcing.wall_roughness_length` and
-:math:`\kappa` = ``ABL.kappa`` (default 0.41). :math:`u_*^2` is the
+:math:`\kappa` = :input_param:`ABL.kappa` (default 0.41). ``ABL.kappa`` is
+read from the ``ABL`` namespace also without ``ABL`` physics; with it, the
+same value is shared. :math:`u_*^2` is the
 kinematic surface stress (m\ :sup:`2`/s\ :sup:`2`), and :math:`1/\Delta_d`
 is the face area over the cell volume. The velocity normal to the face is not
 changed. A cell with wall faces in several directions gets the sum of their
-stresses. In a cut cell the stress adds to the drag of its solid part. Faces
-on a non-periodic domain boundary are not wall faces: the boundary condition
-of that face applies there.
+stresses. Faces on a non-periodic domain boundary are not wall faces: the
+boundary condition of that face applies there.
 
-The wall model adds the rate :math:`\sum (\kappa/\ln(h/z_0))^2
-|\mathbf{u}_t|/\Delta_d` over the wall faces of a cell. With the wall model
-the run also aborts when, in any cell, :math:`(C_d/\Delta z)\,b` plus the
-largest of these rates over the velocity components, times :math:`\Delta t`,
-is :math:`\ge 2`. This check needs a reduction over the cells each time the
+With the wall model, the drag acts only in the mostly-solid cells,
+:math:`b > 1/2`; in the mostly-fluid cells, :math:`b \le 1/2`, the log-law
+stress stands for the body. Otherwise the drag of the solid part of a cut
+cell, :math:`(C_d/\Delta z)\,b\,u`, would exceed the log-law stress many
+times over (31 times at :math:`b = 1/2` for :math:`C_d` = 10 m/s,
+:math:`|\mathbf{u}|` = 10 m/s, :math:`\Delta z` = 10 m and :math:`z_0` =
+0.1 m), and the stress would depend on where the surface
+sits in the cell.
+
+The wall sink of component :math:`m` is :math:`-a_m |\mathbf{u}_t| u_m`,
+with :math:`a_m = \sum (\kappa/\ln(h/z_0))^2/\Delta_d` over the wall faces
+tangential to :math:`m`. Its linearized rate is :math:`2 a_m |\mathbf{u}_t|`.
+With the wall model the run also aborts when, in any cell, the drag rate
+:math:`(C_d/\Delta z)\,b` (for :math:`b > 1/2`) plus the largest
+:math:`2 a_m |\mathbf{u}_t|`, times :math:`\Delta t`, is :math:`\ge 2`. As
+for the drag, the wall sink reverses the tangential velocity in a step when
+:math:`a_m |\mathbf{u}_t|\,\Delta t > 1`. The wall rate is at most
+:math:`4 (\kappa/\ln 2.5)^2 |\mathbf{u}|/\Delta \approx 0.8\,|\mathbf{u}|/\Delta`,
+so with an advective CFL number of 1 or less this limit is not reached. The
+check needs a reduction over the cells, with an MPI reduction, each time the
 source is evaluated.
+
+**Limits of the wall model.**
+
+- The wall distance and the stress direction assume surfaces parallel to the
+  cell faces. On inclined and curved surfaces the staircase overestimates
+  :math:`h` (by about a third on a 45° plane or a sphere) and splits the stress
+  between faces: on a 45° plane, flow along the slope gets about 0.4 of the
+  log-law stress (with :math:`z_0 = 0.05\,\Delta`). The EB2 boundary normal
+  and area are not used.
+- A body thinner than about one cell may have no cell with
+  :math:`b > 1/2` and then gets no wall stress.
+- The stress is taken from the first cell, at :math:`h \ge \Delta/4`. The
+  log law holds for :math:`h \gg z_0`; the input check allows
+  :math:`h/z_0` down to 2.5.
+- The viscous and subgrid flux across the body face is not changed. With a
+  turbulence model the computed flux :math:`\nu_t\,\partial u/\partial n`
+  across the face adds to the log-law stress (with Smagorinsky,
+  :math:`C_s = 0.135`, it is of the same size or larger).
 
 .. input_param:: EBDragForcing.wall_model
 
    **type:** String, optional, default = ``none``
 
    ``none``: the drag alone; the answers are those without the wall model,
-   bit for bit. ``log_law``: add the log-law surface stress above. Any other
-   value aborts.
+   bit for bit. ``log_law``: the log-law surface stress above, with the drag
+   only in cells with :math:`b > 1/2`. Any other value aborts.
 
 .. input_param:: EBDragForcing.wall_roughness_length
 
-   **type:** Real, optional, default = 0.1
+   **type:** Real, required with ``wall_model = log_law``
 
-   Roughness length :math:`z_0` (m) of the body surfaces, used with
-   ``wall_model = log_law``. Must be :math:`> 0` and less than 0.1 times the
-   smallest cell size of the finest level, so that :math:`h/z_0 \ge 2.5`;
-   other values abort. Set with ``wall_model = none``, it aborts.
+   Roughness length :math:`z_0` (m) of the body surfaces. Must be
+   :math:`> 0` and less than 0.1 times the smallest cell size of level
+   ``amr.max_level``, so that :math:`h/z_0 \ge 2.5`; other values abort, as
+   does a missing value. Set with ``wall_model = none``, it aborts.
 
 EBDragTempForcing
 ^^^^^^^^^^^^^^^^^

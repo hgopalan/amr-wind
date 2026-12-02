@@ -1,11 +1,12 @@
 # EBDragForcing log-law wall model, closed-form check. A solid slab fills the
-# periodic x-y plane for 100 m < z < 203 m. Its lower face lies on a cell
-# face; its upper face cuts cell k = 20 (eb_blank = 0.3). The flow starts at
-# u = 10 m/s everywhere. With no viscosity and u = u(z), only the sources act:
-#   cell k = 9  (h = 5 m):   du/dt = -a9 u^2,
-#   cell k = 20 (h = 3.5 m): du/dt = -0.3 (Cd / dz) u - a20 u^2,
-# with a = (kappa / ln(h / z0))^2 / dz. Elsewhere in the fluid u stays at
-# 10 m/s; inside the slab du/dt = -(Cd / dz) u.
+# periodic x-y plane for 103 m < z < 203 m on a mesh with dz = 10 m. Both faces
+# cut cells: eb_blank = 0.7 in k = 10 and 0.3 in k = 20. The flow starts at
+# u = 10 m/s everywhere. With no viscosity and u = u(z), only the sources act.
+# The wall cells are the first mostly-fluid cells, where the drag is off:
+#   k = 9  (fluid, next to the cut cell k = 10, h = 8 m):  du/dt = -a9 u^2,
+#   k = 20 (cut, b = 0.3, h = 3.5 m):                     du/dt = -a20 u^2,
+# with a = (kappa / ln(h / z0))^2 / dz. In k = 10, du/dt = -0.7 (Cd / dz) u;
+# in k = 11 to 19, du/dt = -(Cd / dz) u. Elsewhere u stays at 10 m/s.
 
 # Time
 time.stop_time               = 50.0
@@ -35,9 +36,9 @@ turbulence.model             = Laminar
 zlo.type                     = slip_wall
 zhi.type                     = slip_wall
 
-# Body: the lower face on a cell face, the upper face 0.3 dz into cell 20
+# Body: the lower face 0.3 dz into cell 10, the upper face 0.3 dz into cell 20
 eb2.geom_type                = box
-eb2.box_lo                   = -100.0 -100.0 100.0
+eb2.box_lo                   = -100.0 -100.0 103.0
 eb2.box_hi                   = 180.0 180.0 203.0
 eb2.box_has_fluid_inside     = 0
 

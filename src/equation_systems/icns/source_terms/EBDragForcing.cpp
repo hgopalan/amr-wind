@@ -5,6 +5,9 @@
 #include "AMReX_ParReduce.H"
 #include "AMReX_REAL.H"
 
+#include <iomanip>
+#include <sstream>
+
 using namespace amrex::literals;
 
 namespace {
@@ -31,15 +34,13 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::GpuArray<amrex::Real, 3> wall_rates(
     if (b_c > 0.5_rt) {
         return a;
     }
-    const int idx[3] = {i, j, k};
-    const int lo[3] = {dlo.x, dlo.y, dlo.z};
-    const int hi[3] = {dhi.x, dhi.y, dhi.z};
+    static_assert(AMREX_SPACEDIM == 3);
+    const amrex::GpuArray<int, 3> idx{i, j, k};
+    const amrex::GpuArray<int, 3> lo{dlo.x, dlo.y, dlo.z};
+    const amrex::GpuArray<int, 3> hi{dhi.x, dhi.y, dhi.z};
     for (int d = 0; d < 3; ++d) {
         const int m1 = (d + 1) % 3;
         const int m2 = (d + 2) % 3;
-        const amrex::Real ut = std::sqrt(
-            (vel(i, j, k, m1) * vel(i, j, k, m1)) +
-            (vel(i, j, k, m2) * vel(i, j, k, m2)));
         for (int s = -1; s <= 1; s += 2) {
             const int inb = idx[d] + s;
             if ((periodic[d] == 0) && ((inb < lo[d]) || (inb > hi[d]))) {
@@ -52,6 +53,9 @@ AMREX_GPU_DEVICE AMREX_FORCE_INLINE amrex::GpuArray<amrex::Real, 3> wall_rates(
                 continue;
             }
             const amrex::Real h = ew::wall_distance(b_c, b_nb, dx[d]);
+            const amrex::Real ut = std::sqrt(
+                (vel(i, j, k, m1) * vel(i, j, k, m1)) +
+                (vel(i, j, k, m2) * vel(i, j, k, m2)));
             const amrex::Real r =
                 ew::wall_coefficient(h, z0, kappa, dx[d]) * ut;
             a[m1] += r;
@@ -108,18 +112,24 @@ EBDragForcing::EBDragForcing(const CFDSim& sim)
         return;
     }
 
-    pp.query("wall_roughness_length", m_wall_z0);
+    if (!pp.contains("wall_roughness_length")) {
+        amrex::Abort(
+            "EBDragForcing.wall_roughness_length must be set with "
+            "EBDragForcing.wall_model = log_law");
+    }
+    pp.get("wall_roughness_length", m_wall_z0);
     // The wall distance h is at least delta / 4 on the finest level: z0 <
     // delta_min / 10 keeps h / z0 >= 2.5 and ln(h / z0) >= 0.92
     const auto& dx_fine = m_mesh.Geom(m_mesh.maxLevel()).CellSizeArray();
     const amrex::Real dx_min =
         amrex::min(dx_fine[0], amrex::min(dx_fine[1], dx_fine[2]));
     if (!(m_wall_z0 > 0.0_rt) || !(m_wall_z0 < 0.1_rt * dx_min)) {
-        amrex::Abort(
-            "EBDragForcing.wall_roughness_length must be > 0 and < 0.1 times "
-            "the smallest cell size of the finest level (" +
-            std::to_string(0.1_rt * dx_min) + " m), not " +
-            std::to_string(m_wall_z0));
+        std::ostringstream msg;
+        msg << std::setprecision(8)
+            << "EBDragForcing.wall_roughness_length must be > 0 and < 0.1 "
+               "times the smallest cell size of level amr.max_level ("
+            << 0.1_rt * dx_min << " m), not " << m_wall_z0;
+        amrex::Abort(msg.str());
     }
     amrex::ParmParse pp_abl("ABL");
     pp_abl.query("kappa", m_kappa);
@@ -129,7 +139,7 @@ EBDragForcing::EBDragForcing(const CFDSim& sim)
             std::to_string(m_kappa));
     }
     amrex::Print() << "EBDragForcing: log-law wall model, z0 = " << m_wall_z0
-                   << " m, kappa = " << m_kappa << std::endl;
+                   << " m, kappa = " << m_kappa << "\n";
 }
 
 EBDragForcing::~EBDragForcing() = default;
@@ -160,9 +170,12 @@ EBDragForcing::max_rate(const int lev, const FieldState fstate) const
             const auto a = wall_rates(
                 i, j, k, vel_arrs[nbx], blank_arrs[nbx], dx, z0, kappa, dlo,
                 dhi, periodic);
+            // With the wall model the drag acts where b > 1/2. The wall sink
+            // a |u| u has the linearized rate 2 a |u|.
+            const amrex::Real b = blank_arrs[nbx](i, j, k);
             return {
-                (Cd * blank_arrs[nbx](i, j, k)) +
-                amrex::max(a[0], amrex::max(a[1], a[2]))};
+                ((b > 0.5_rt) ? Cd * b : 0.0_rt) +
+                (2.0_rt * amrex::max(a[0], amrex::max(a[1], a[2])))};
         });
     amrex::ParallelDescriptor::ReduceRealMax(rate);
     return rate;
@@ -194,18 +207,24 @@ void EBDragForcing::operator()(
             "EBDragForcing.drag_coefficient or the time step");
     }
 
+    // With the wall model the log-law stress stands for the body in the
+    // mostly-fluid cells (b <= 1/2), and the drag acts only where b > 1/2.
+    // Without it, b_drag = b in every cell.
+    const bool wall_cells_drag_free = (m_wall_model != WallModel::none);
     amrex::ParallelFor(
         src_term, amrex::IntVect(0), AMREX_SPACEDIM,
         [=] AMREX_GPU_DEVICE(int nbx, int i, int j, int k, int n) noexcept {
             const auto& vel = vel_arrs[nbx];
+            const amrex::Real b = blank_arrs[nbx](i, j, k);
+            const amrex::Real b_drag =
+                (wall_cells_drag_free && (b <= 0.5_rt)) ? 0.0_rt : b;
             const amrex::Real m = std::sqrt(
                 (vel(i, j, k, 0) * vel(i, j, k, 0)) +
                 (vel(i, j, k, 1) * vel(i, j, k, 1)) +
                 (vel(i, j, k, 2) * vel(i, j, k, 2)));
             const amrex::Real CdM = amrex::min<amrex::Real>(
                 Cd / (m + kynema_sgf::constants::EPS), cd_max);
-            src_arrs[nbx](i, j, k, n) -=
-                CdM * m * vel(i, j, k, n) * blank_arrs[nbx](i, j, k);
+            src_arrs[nbx](i, j, k, n) -= CdM * m * vel(i, j, k, n) * b_drag;
         });
 
     if (m_wall_model == WallModel::none) {
@@ -216,7 +235,7 @@ void EBDragForcing::operator()(
     const amrex::Real rate = max_rate(lev, fstate);
     if (rate * dt >= 2.0_rt) {
         amrex::Abort(
-            "EBDragForcing: (drag_coefficient / dz) b + log-law wall rate, "
+            "EBDragForcing: (drag_coefficient / dz) b + 2 x log-law wall rate, "
             "times dt, = " +
             std::to_string(rate * dt) + " on level " + std::to_string(lev) +
             " with EBDragForcing.wall_model = log_law; the explicit update is "

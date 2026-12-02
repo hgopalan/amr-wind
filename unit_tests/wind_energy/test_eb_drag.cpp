@@ -372,9 +372,10 @@ TEST_F(EBDragTest, wall_model_default_off)
     EXPECT_LT(err, 100.0_rt * tol);
 }
 
-//! Log-law surface stress in cut cells and in a cell next to a face on a cell
-//! face, against u*^2 / delta with u* = kappa |u_t| / ln(h / z0) and h the
-//! distance from the face to the fluid centroid, taken from the geometry
+//! Log-law surface stress in cut cells and in a cell next to a cut cell,
+//! against u*^2 / delta with u* = kappa |u_t| / ln(h / z0) and h the distance
+//! from the face to the fluid centroid, taken from the geometry. With the wall
+//! model the mostly-fluid cells (b <= 1/2) have no drag; the others keep it.
 TEST_F(EBDragTest, wall_model_log_law_cut_cells)
 {
     set_box();
@@ -393,19 +394,17 @@ TEST_F(EBDragTest, wall_model_log_law_cut_cells)
 
     // Cell (4, 6, 3), b = 0.25: the face y = 6.25 has the solid at y < 6.25.
     // The fluid fills 6.25 < y < 7, centroid 6.625: h = 0.375. The stress acts
-    // on u and w, with |u_t| = sqrt(3^2 + 12^2); v has the drag alone.
+    // on u and w, with |u_t| = sqrt(3^2 + 12^2); v has no source.
     {
         const amrex::Real c = log_law_coefficient(0.375_rt, z0, 1.0_rt);
         const amrex::Real ut = std::sqrt(153.0_rt);
         for (int n = 0; n < 3; ++n) {
             const amrex::Real wall = (n == 1) ? 0.0_rt : -c * ut * u[n];
-            EXPECT_NEAR(
-                utils::field_probe(src, 0, 4, 6, 3, n),
-                (-10.0_rt * 0.25_rt * u[n]) + wall, t)
+            EXPECT_NEAR(utils::field_probe(src, 0, 4, 6, 3, n), wall, t)
                 << "n = " << n;
         }
         // The wall stress of u is 0.319926 m/s^2 at |u_t| = 5 (audit script)
-        EXPECT_NEAR(c * 5.0_rt * 5.0_rt, 0.319926072259_rt, 1.0e-9_rt);
+        EXPECT_NEAR(c * 5.0_rt * 5.0_rt, 0.3199260722594678_rt, tol);
     }
     // Cell (5, 4, 3), b = 0.5: the face x = 5.5, solid at x < 5.5. Fluid
     // centroid 5.75: h = 0.25. The stress acts on v and w.
@@ -414,9 +413,7 @@ TEST_F(EBDragTest, wall_model_log_law_cut_cells)
         const amrex::Real ut = std::sqrt(160.0_rt);
         for (int n = 0; n < 3; ++n) {
             const amrex::Real wall = (n == 0) ? 0.0_rt : -c * ut * u[n];
-            EXPECT_NEAR(
-                utils::field_probe(src, 0, 5, 4, 3, n),
-                (-10.0_rt * 0.5_rt * u[n]) + wall, t)
+            EXPECT_NEAR(utils::field_probe(src, 0, 5, 4, 3, n), wall, t)
                 << "n = " << n;
         }
     }
@@ -430,7 +427,7 @@ TEST_F(EBDragTest, wall_model_log_law_cut_cells)
             EXPECT_NEAR(utils::field_probe(src, 0, 1, 4, 3, n), wall, t)
                 << "n = " << n;
         }
-        // Cell 2 itself is mostly solid: the drag alone
+        // Cell 2 itself is mostly solid: the drag alone, as without the model
         EXPECT_NEAR(
             utils::field_probe(src, 0, 2, 4, 3, 1), -10.0_rt * 0.75_rt * u[1],
             t);
@@ -442,9 +439,7 @@ TEST_F(EBDragTest, wall_model_log_law_cut_cells)
         const amrex::Real ut = 5.0_rt;
         for (int n = 0; n < 3; ++n) {
             const amrex::Real wall = (n == 2) ? 0.0_rt : -c * ut * u[n];
-            EXPECT_NEAR(
-                utils::field_probe(src, 0, 4, 4, 1, n),
-                (-10.0_rt * 0.25_rt * u[n]) + wall, t)
+            EXPECT_NEAR(utils::field_probe(src, 0, 4, 4, 1, n), wall, t)
                 << "n = " << n;
         }
     }
@@ -549,11 +544,19 @@ TEST_F(EBDragTest, wall_model_stability_limit)
     auto& src = sim().repo().declare_field("ebdrag_src", 3, 0);
     const kynema_sgf::pde::icns::EBDragForcing forcing(sim());
     // The largest rate is in the cells with b = 1/2 next to the faces y = 2.5
-    // and z = 4.5 (h = 1/4), where u is tangential: 10 / 2 + c U = 21.22 1/s,
-    // above the drag rate 10 1/s of the solid cells
+    // and z = 4.5 (h = 1/4), where u is tangential. They have no drag; the
+    // linearized wall rate is 2 c U = 32.45 1/s, above the drag rate 10 1/s
+    // of the solid cells.
     const amrex::Real rate =
-        (10.0_rt * 0.5_rt) + (log_law_coefficient(0.25_rt, z0, 1.0_rt) * U);
-    EXPECT_NEAR(forcing.max_rate(0, kynema_sgf::FieldState::New), rate, tol);
+        2.0_rt * log_law_coefficient(0.25_rt, z0, 1.0_rt) * U;
+    EXPECT_NEAR(
+        forcing.max_rate(0, kynema_sgf::FieldState::New), rate, rate * tol);
+    // At U = 100 the solid cells set the rate: 10 1/s
+    vel.setVal(100.0_rt, 0, 1, vel.num_grow()[0]);
+    EXPECT_NEAR(
+        forcing.max_rate(0, kynema_sgf::FieldState::New), 10.0_rt,
+        10.0_rt * tol);
+    vel.setVal(U, 0, 1, vel.num_grow()[0]);
     sim().time().delta_t() = 0.995_rt * 2.0_rt / rate;
     EXPECT_NO_THROW(forcing(0, kynema_sgf::FieldState::New, src(0)));
     sim().time().delta_t() = 1.001_rt * 2.0_rt / rate;
@@ -586,6 +589,7 @@ TEST_F(EBDragTest, wall_model_input_checks)
     expect_abort(mom, "EBDragForcing.wall_roughness_length is used only");
     pp.remove("wall_roughness_length");
     pp.add("wall_model", std::string("log_law"));
+    expect_abort(mom, "EBDragForcing.wall_roughness_length must be set");
     // dx = 1: z0 must lie in (0, 0.1)
     for (const amrex::Real z0 : {0.0_rt, -0.01_rt, 0.1_rt}) {
         pp.add("wall_roughness_length", z0);

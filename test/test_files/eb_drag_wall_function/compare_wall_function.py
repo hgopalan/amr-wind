@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
 """Check eb_drag_wall_function against its closed-form solutions.
 
-A solid slab fills the periodic x-y plane for 100 m < z < 203 m, on a mesh with
-dz = 10 m. Its lower face lies on a cell face; its upper face cuts cell k = 20,
-where eb_blank = 0.3. The flow starts at u = U0 everywhere. With no viscosity
-and u = u(z), only EBDragForcing acts. With the log-law wall model, the cells
-with a wall face are k = 9 and k = 20:
+A solid slab fills the periodic x-y plane for 103 m < z < 203 m, on a mesh with
+dz = 10 m. Both faces cut cells: eb_blank = 0.7 in k = 10 and 0.3 in k = 20.
+The flow starts at u = U0 everywhere. With no viscosity and u = u(z), only
+EBDragForcing acts. With the log-law wall model, the wall cells are the first
+mostly-fluid cells, k = 9 and k = 20, and they have no drag:
 
-    k = 9:  du/dt = -a9 u^2,             u(t) = U0 / (1 + a9 U0 t),
-    k = 20: du/dt = -lam20 u - a20 u^2,
-            u(t) = lam20 U0 e / (lam20 + a20 U0 (1 - e)),  e = exp(-lam20 t),
+    du/dt = -a u^2,   u(t) = U0 / (1 + a U0 t),
 
-with a = (kappa / ln(h / z0))^2 / dz, h = 5 m in k = 9 (face on the cell face)
-and h = (1 - 0.3) dz / 2 = 3.5 m in k = 20 (fluid centroid), and
-lam20 = 0.3 Cd / dz. Inside the slab du/dt = -(Cd / dz) u, and elsewhere in
-the fluid u stays at U0. The script extracts u(z) at the domain center with
+with a = (kappa / ln(h / z0))^2 / dz and h the distance from the wall to the
+fluid centroid: h = dz / 2 + (1 - 0.7) dz = 8 m in k = 9 (next to the cut cell
+k = 10) and h = (1 - 0.3) dz / 2 = 3.5 m in k = 20. In the mostly-solid cells
+du/dt = -b (Cd / dz) u, with b = 0.7 in k = 10 and 1 in k = 11 to 19. Elsewhere
+in the fluid u stays at U0. The script extracts u(z) at the domain center with
 amrex_fextract and checks:
 
-  1. eb_blank is 1 inside the slab, 0.3 in k = 20 and 0 elsewhere;
+  1. eb_blank is 0.7 in k = 10, 1 in k = 11 to 19, 0.3 in k = 20 and 0
+     elsewhere;
   2. u in the fluid away from the slab equals U0 exactly;
-  3. u in k = 9, k = 20 and the slab equals the explicit (forward Euler)
-     update of its equation to round-off;
+  3. u in k = 9 to 20 equals the explicit (forward Euler) update of its
+     equation to round-off;
   4. u in k = 9 and k = 20 lies within the forward Euler error bound
      dt t max|u''| / 2 of the closed-form solution.
 
@@ -41,10 +41,11 @@ DRAG_COEFFICIENT = 1.0
 DZ = 10.0
 Z0 = 0.1
 KAPPA = 0.41
-SLAB = (100.0, 203.0)
-B_CUT = 0.3
-K_FACE = 9  # wall cell below the slab, face on the cell face
-K_CUT = 20  # cut cell at the top of the slab
+B_LOW = 0.7  # cut cell k = 10 at the bottom of the slab
+B_CUT = 0.3  # cut cell k = 20 at the top of the slab
+K_FACE = 9  # fluid wall cell below the slab, next to the cut cell k = 10
+K_LOW = 10
+K_CUT = 20  # mostly-fluid cut wall cell at the top of the slab
 
 
 def coefficient(h):
@@ -52,9 +53,9 @@ def coefficient(h):
     return (KAPPA / math.log(h / Z0)) ** 2 / DZ
 
 
-A9 = coefficient(0.5 * DZ)
+A9 = coefficient((0.5 + (1.0 - B_LOW)) * DZ)
 A20 = coefficient(0.5 * (1.0 - B_CUT) * DZ)
-LAM20 = B_CUT * DRAG_COEFFICIENT / DZ
+LAM_LOW = B_LOW * DRAG_COEFFICIENT / DZ
 LAM_SLAB = DRAG_COEFFICIENT / DZ
 
 
@@ -118,27 +119,32 @@ def main():
         return -A9 * u * abs(u)
 
     def f20(u):
-        return -LAM20 * u - A20 * u * abs(u)
+        return -A20 * u * abs(u)
+
+    def flow(u):
+        return -LAM_LOW * u
 
     def fslab(u):
         return -LAM_SLAB * u
 
     euler9 = euler(f9, dt, nsteps)
     euler20 = euler(f20, dt, nsteps)
+    euler_low = euler(flow, dt, nsteps)
     euler_slab = euler(fslab, dt, nsteps)
     exact9 = U0 / (1.0 + A9 * U0 * time)
-    e = math.exp(-LAM20 * time)
-    exact20 = LAM20 * U0 * e / (LAM20 + A20 * U0 * (1.0 - e))
-    # u'' = f'(u) f(u) is largest at u = U0 for both equations (u decreases)
-    bound9 = 0.5 * dt * time * abs(-2.0 * A9 * U0 * f9(U0))
-    bound20 = 0.5 * dt * time * abs((-LAM20 - 2.0 * A20 * U0) * f20(U0))
+    exact20 = U0 / (1.0 + A20 * U0 * time)
+    # u'' = f'(u) f(u) = 2 a^2 u^3 is largest at u = U0 (u decreases)
+    bound9 = 0.5 * dt * time * 2.0 * A9 * A9 * U0**3
+    bound20 = 0.5 * dt * time * 2.0 * A20 * A20 * U0**3
 
     failures = []
     for z, u, blank in rows:
         k = int(z // DZ)
         if k == K_CUT:
             b_exact, u_euler = B_CUT, euler20
-        elif SLAB[0] < z < SLAB[1]:
+        elif k == K_LOW:
+            b_exact, u_euler = B_LOW, euler_low
+        elif K_LOW < k < K_CUT:
             b_exact, u_euler = 1.0, euler_slab
         elif k == K_FACE:
             b_exact, u_euler = 0.0, euler9
@@ -167,7 +173,7 @@ def main():
     u9 = [u for z, u, _ in rows if int(z // DZ) == K_FACE]
     u20 = [u for z, u, _ in rows if int(z // DZ) == K_CUT]
     print(f"t = {time}, steps = {nsteps}")
-    print(f"a9 = {A9:.12e} 1/m, a20 = {A20:.12e} 1/m, lam20 = {LAM20} 1/s")
+    print(f"a9 = {A9:.12e} 1/m, a20 = {A20:.12e} 1/m")
     print(
         f"k = 9:  u = {u9[0]:.12f}, forward Euler {euler9:.12f}, "
         f"closed form {exact9:.12f}"
