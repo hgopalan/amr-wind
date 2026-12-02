@@ -110,6 +110,16 @@ Dependencies
 
    OpenFAST version. Default: 3
 
+.. cmakeval:: KYNEMA_SGF_ENABLE_EB
+
+   Build AMReX with embedded-boundary support and compile ``EBDrag``,
+   ``EBDragForcing`` and ``EBDragTempForcing`` (see :ref:`inputs_ebdrag`).
+   AMReX-Hydro keeps its non-EB code paths. Default: OFF
+
+   AMReX built with EB changes the default coarsening of its nodal
+   Laplacian. The nodal projection selects the coarsening of builds without
+   EB again, so that both builds solve the pressure in the same way.
+
 Other Kynema-SGF specific options
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 

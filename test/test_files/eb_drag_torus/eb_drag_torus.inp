@@ -1,0 +1,61 @@
+# EBDrag, EBDragForcing and EBDragTempForcing: ABL flow past a solid torus
+# held above the ground. One level, constant soil temperature.
+
+# Time
+time.stop_time               = 100.0
+time.max_step                = 10
+time.fixed_dt                = 0.5
+time.plot_interval           = 10
+time.checkpoint_interval     = -1
+
+# Mesh: dx = dy = dz = 31.25 m
+geometry.prob_lo             = 0.0 0.0 0.0
+geometry.prob_hi             = 1000.0 1000.0 500.0
+geometry.is_periodic         = 1 1 0
+amr.n_cell                   = 32 32 16
+amr.max_level                = 0
+amr.max_grid_size            = 16
+
+# Flow (settings of abl_godunov)
+incflo.physics               = ABL EBDrag
+incflo.density               = 1.0
+incflo.gravity               = 0.0 0.0 -9.81
+incflo.velocity              = 6.128355544951824 5.142300877492314 0.0
+incflo.use_godunov           = 1
+incflo.diffusion_type        = 1
+transport.viscosity          = 1.0e-5
+transport.laminar_prandtl    = 0.7
+transport.turbulent_prandtl  = 0.3333
+transport.reference_temperature = 300.0
+turbulence.model             = Smagorinsky
+Smagorinsky_coeffs.Cs        = 0.135
+
+# ABL
+ABL.temperature_heights      = 0.0 400.0 500.0
+ABL.temperature_values       = 300.0 300.0 302.0
+ABL.kappa                    = 0.41
+ABL.surface_roughness_z0     = 0.1
+
+# Boundaries
+zlo.type                     = wall_model
+zhi.type                     = slip_wall
+zhi.temperature_type         = fixed_gradient
+zhi.temperature              = 0.003
+
+# Sources
+ICNS.source_terms            = BoussinesqBuoyancy CoriolisForcing ABLForcing EBDragForcing
+CoriolisForcing.latitude     = 41.3
+ABLForcing.abl_forcing_height = 90.0
+EBDragForcing.drag_coefficient = 10.0
+Temperature.source_terms     = EBDragTempForcing
+EBDragTempForcing.drag_coefficient = 1.0
+EBDragTempForcing.soil_temperature = 295.0
+
+# Body: torus, ring radius 250 m, tube radius 90 m, centered at
+# (500, 500, 200) m. The function is positive (solid) inside the tube.
+# (eb2.geom_type = torus is solid outside the torus in AMReX.)
+eb2.geom_type                = parser
+eb2.parser_function          = "90.0^2 - (sqrt((x-500.0)^2 + (y-500.0)^2) - 250.0)^2 - (z-200.0)^2"
+# The tube spans 6 cells: cover the few cells that EB2 finds cut more than
+# twice
+eb2.cover_multiple_cuts      = 1

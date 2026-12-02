@@ -2,6 +2,10 @@
 
 set(HYDRO_SPACEDIM 3)
 set(HYDRO_EB OFF)
+# EBDrag uses AMReX EB only to build its blanking field. AMReX-Hydro keeps
+# its non-EB code paths: with AMReX_EB on, HYDRO_NO_EB stops it from
+# compiling its EB paths (they need HYDRO_EB sources that are not built).
+set(HYDRO_NO_EB ${KYNEMA_SGF_ENABLE_EB})
 set(HYDRO_MPI ${KYNEMA_SGF_ENABLE_MPI})
 set(HYDRO_OMP ${KYNEMA_SGF_ENABLE_OPENMP})
 set(HYDRO_FFT ${KYNEMA_SGF_ENABLE_FFT})

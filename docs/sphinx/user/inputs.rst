@@ -106,6 +106,7 @@ documentation provided here might not work with older releases.
    inputs_SyntheticTurbulence.rst
    inputs_forest.rst
    inputs_terraindrag.rst
+   inputs_ebdrag.rst
    inputs_ChannelBuilder.rst
    inputs_Boundary_conditions.rst
    inputs_field_boundaries.rst
