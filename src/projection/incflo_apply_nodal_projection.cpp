@@ -256,10 +256,29 @@ void incflo::ApplyProjection(
         velocity.to_uniform_space();
     }
 
+#ifdef AMREX_USE_EB
+    // AMReX built with EB (KYNEMA_SGF_ENABLE_EB) sets the nodal coarsening
+    // default to RAP, and a constant sigma cannot change it. A constant sigma
+    // is passed as a field instead, so that MLMGOptions can select the Sigma
+    // coarsening that builds without EB use
+    const bool sigma_as_field = true;
+#else
+    const bool sigma_as_field = variable_density || mesh_mapping;
+#endif
+
     // Create sigma while accounting for mesh mapping
     // sigma = 1/(fac^2)*J * dt/rho
     amrex::Vector<amrex::MultiFab> sigma(finest_level + 1);
-    if (variable_density || mesh_mapping) {
+    if (sigma_as_field && !(variable_density || mesh_mapping)) {
+        amrex::Real rho_0 = 1.0_rt;
+        amrex::ParmParse pp("incflo");
+        pp.query("density", rho_0);
+        for (int lev = 0; lev <= finest_level; ++lev) {
+            sigma[lev].define(
+                grids[lev], dmap[lev], 1, 0, amrex::MFInfo(), Factory(lev));
+            sigma[lev].setVal(scaling_factor / rho_0);
+        }
+    } else if (variable_density || mesh_mapping) {
         int ncomp = mesh_mapping ? AMREX_SPACEDIM : 1;
         for (int lev = 0; lev <= finest_level; ++lev) {
             sigma[lev].define(
@@ -340,7 +359,7 @@ void incflo::ApplyProjection(
 
     kynema_sgf::MLMGOptions options("nodal_proj");
 
-    if (variable_density || mesh_mapping) {
+    if (sigma_as_field) {
         nodal_projector = std::make_unique<Hydro::NodalProjector>(
             vel, GetVecOfConstPtrs(sigma), Geom(0, finest_level),
             options.lpinfo());

@@ -124,6 +124,14 @@ void MLMGOptions::operator()(Hydro::NodalProjector& nodal_proj)
         nodal_proj.getLinOp().setCoarseningStrategy(
             amrex::MLNodeLinOp::CoarseningStrategy::RAP);
     }
+#ifdef AMREX_USE_EB
+    else {
+        // AMReX built with EB defaults to RAP; keep the Sigma coarsening of
+        // builds without EB. Has no effect for a constant sigma.
+        nodal_proj.getLinOp().setCoarseningStrategy(
+            amrex::MLNodeLinOp::CoarseningStrategy::Sigma);
+    }
+#endif
 
     nodal_proj.setVerbose(m_verbose);
     operator()(nodal_proj.getMLMG());
