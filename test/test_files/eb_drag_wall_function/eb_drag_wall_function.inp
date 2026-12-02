@@ -1,0 +1,47 @@
+# EBDragForcing log-law wall model, closed-form check. A solid slab fills the
+# periodic x-y plane for 100 m < z < 203 m. Its lower face lies on a cell
+# face; its upper face cuts cell k = 20 (eb_blank = 0.3). The flow starts at
+# u = 10 m/s everywhere. With no viscosity and u = u(z), only the sources act:
+#   cell k = 9  (h = 5 m):   du/dt = -a9 u^2,
+#   cell k = 20 (h = 3.5 m): du/dt = -0.3 (Cd / dz) u - a20 u^2,
+# with a = (kappa / ln(h / z0))^2 / dz. Elsewhere in the fluid u stays at
+# 10 m/s; inside the slab du/dt = -(Cd / dz) u.
+
+# Time
+time.stop_time               = 50.0
+time.max_step                = 100
+time.fixed_dt                = 0.5
+time.plot_interval           = 100
+time.checkpoint_interval     = -1
+
+# Mesh: dz = 10 m, so Cd / dz = 0.1 1/s
+geometry.prob_lo             = 0.0 0.0 0.0
+geometry.prob_hi             = 80.0 80.0 320.0
+geometry.is_periodic         = 1 1 0
+amr.n_cell                   = 8 8 32
+amr.max_level                = 0
+amr.max_grid_size            = 8
+
+# Flow
+incflo.physics               = FreeStream EBDrag
+incflo.density               = 1.0
+incflo.velocity              = 10.0 0.0 0.0
+incflo.use_godunov           = true
+incflo.godunov_type          = weno_z
+incflo.diffusion_type        = 1
+incflo.initial_iterations    = 0
+transport.viscosity          = 0.0
+turbulence.model             = Laminar
+zlo.type                     = slip_wall
+zhi.type                     = slip_wall
+
+# Body: the lower face on a cell face, the upper face 0.3 dz into cell 20
+eb2.geom_type                = box
+eb2.box_lo                   = -100.0 -100.0 100.0
+eb2.box_hi                   = 180.0 180.0 203.0
+eb2.box_has_fluid_inside     = 0
+
+ICNS.source_terms            = EBDragForcing
+EBDragForcing.drag_coefficient = 1.0
+EBDragForcing.wall_model     = log_law
+EBDragForcing.wall_roughness_length = 0.1

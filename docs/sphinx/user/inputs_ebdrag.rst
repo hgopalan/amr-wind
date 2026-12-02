@@ -92,7 +92,8 @@ The source is explicit: inside a body :math:`u` decays by the factor
 :math:`(C_d/\Delta z)\,\Delta t \ge 2`, where :math:`u` would grow without
 bound. For :math:`1 < (C_d/\Delta z)\,\Delta t < 2`, :math:`u` changes sign
 every step while it decays. The check covers this source alone: other sinks
-in the same cells, such as ``DragForcing``, add to the rate.
+in the same cells, such as ``DragForcing``, add to the rate. The wall model
+below has its own check, which includes the drag.
 
 .. input_param:: EBDragForcing.drag_coefficient
 
@@ -100,6 +101,72 @@ in the same cells, such as ``DragForcing``, add to the rate.
 
    Drag coefficient :math:`C_d` (m/s). Must be :math:`\ge 0`; a negative
    value aborts.
+
+**Log-law wall model.** With :input_param:`EBDragForcing.wall_model` =
+``log_law``, the cells next to the body surfaces also get the log-law
+surface stress. A face between a cell with solid fraction :math:`b_c` and its
+face neighbor with :math:`b_{nb}` is a wall face when
+
+.. math::
+
+   b_c \le \tfrac{1}{2} < b_{nb},
+
+that is, the cell is mostly fluid and the neighbor mostly solid. Along a grid
+line through a body surface the solid fraction crosses :math:`1/2` once, so
+each surface is found in one cell per line. For a planar surface parallel to
+the face, the distance from the surface to the fluid centroid of the cell is
+
+.. math::
+
+   h = \left(\frac{1 - b_c}{2} + 1 - b_{nb}\right) \Delta_d,
+
+with :math:`\Delta_d` the cell size normal to the face. :math:`h` lies in
+:math:`[\Delta_d/4,\ \Delta_d)`. It is :math:`\Delta_d/2` when the surface
+lies on the face, :math:`(1 - b_c)\,\Delta_d/2` in a cut cell next to a solid
+cell, and :math:`(3/2 - b_{nb})\,\Delta_d` in a fluid cell next to a cut
+cell. The friction velocity and the sink on each velocity component
+:math:`m` tangential to the face are
+
+.. math::
+
+   u_* = \frac{\kappa\,|\mathbf{u}_t|}{\ln(h/z_0)}, \qquad
+   S_m = -\frac{u_*^2}{\Delta_d}\,\frac{u_m}{|\mathbf{u}_t|}
+       = -\left(\frac{\kappa}{\ln(h/z_0)}\right)^2
+         \frac{|\mathbf{u}_t|\,u_m}{\Delta_d},
+
+with :math:`\mathbf{u}_t` the cell velocity tangential to the face,
+:math:`z_0` = :input_param:`EBDragForcing.wall_roughness_length` and
+:math:`\kappa` = ``ABL.kappa`` (default 0.41). :math:`u_*^2` is the
+kinematic surface stress (m\ :sup:`2`/s\ :sup:`2`), and :math:`1/\Delta_d`
+is the face area over the cell volume. The velocity normal to the face is not
+changed. A cell with wall faces in several directions gets the sum of their
+stresses. In a cut cell the stress adds to the drag of its solid part. Faces
+on a non-periodic domain boundary are not wall faces: the boundary condition
+of that face applies there.
+
+The wall model adds the rate :math:`\sum (\kappa/\ln(h/z_0))^2
+|\mathbf{u}_t|/\Delta_d` over the wall faces of a cell. With the wall model
+the run also aborts when, in any cell, :math:`(C_d/\Delta z)\,b` plus the
+largest of these rates over the velocity components, times :math:`\Delta t`,
+is :math:`\ge 2`. This check needs a reduction over the cells each time the
+source is evaluated.
+
+.. input_param:: EBDragForcing.wall_model
+
+   **type:** String, optional, default = ``none``
+
+   ``none``: the drag alone; the answers are those without the wall model,
+   bit for bit. ``log_law``: add the log-law surface stress above. Any other
+   value aborts.
+
+.. input_param:: EBDragForcing.wall_roughness_length
+
+   **type:** Real, optional, default = 0.1
+
+   Roughness length :math:`z_0` (m) of the body surfaces, used with
+   ``wall_model = log_law``. Must be :math:`> 0` and less than 0.1 times the
+   smallest cell size of the finest level, so that :math:`h/z_0 \ge 2.5`;
+   other values abort. Set with ``wall_model = none``, it aborts.
 
 EBDragTempForcing
 ^^^^^^^^^^^^^^^^^
@@ -184,4 +251,7 @@ run aborts when :math:`(10/\Delta z)\,\Delta t \ge 2`.
 ``EBDragTempForcing.bc_forcing_time_factor`` and the heat-flux model inputs
 ``EBDragTempForcing.use_heatflux_model``, ``surface_heatflux``,
 ``thermal_conductivity`` and ``boundary_layer_height`` of the development
-branch are not inputs. Setting any of them aborts.
+branch are not inputs. Setting any of them aborts. On the development branch,
+``EBDragForcing.bc_forcing_time_factor`` set the time scale of a relaxation
+toward a log-law velocity; the log-law wall model above takes its place and
+applies a stress instead.
